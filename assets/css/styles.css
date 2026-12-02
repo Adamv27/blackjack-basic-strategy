@@ -101,10 +101,34 @@ kbd {
   padding: 24px 16px 8px;
 }
 
+.site-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .site-title {
   margin: 0;
   font-size: 1.35rem;
   letter-spacing: -0.01em;
+}
+
+.chart-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.chart-btn:hover {
+  box-shadow: var(--shadow);
 }
 
 .stats {
@@ -321,7 +345,9 @@ kbd {
 
 .action:focus-visible,
 .next-btn:focus-visible,
-.link-btn:focus-visible {
+.link-btn:focus-visible,
+.chart-btn:focus-visible,
+.chart-dialog__close:focus-visible {
   outline: 3px solid var(--double);
   outline-offset: 2px;
 }
@@ -506,6 +532,184 @@ kbd {
 }
 
 /* ==========================================================================
+   Strategy chart modal
+   ========================================================================== */
+html:has(.chart-dialog[open]) {
+  overflow: hidden;
+}
+
+.chart-dialog {
+  width: min(720px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 48px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 12px 48px rgb(0 0 0 / 0.3);
+  overflow: hidden;
+}
+
+.chart-dialog::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+
+.chart-dialog__panel {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 48px);
+}
+
+.chart-dialog__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 12px 12px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.chart-dialog__title {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.chart-dialog__close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-size: 1.8rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.chart-dialog__close:hover {
+  background: var(--bg);
+}
+
+.chart-dialog__body {
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Block flow (not grid/flex) so the scrolling sections never get squashed. */
+.chart-dialog__body > * + * {
+  margin-top: 20px;
+}
+
+/* Safety net for very narrow screens: the table scrolls rather than squashing. */
+.chart-scroll {
+  overflow-x: auto;
+}
+
+.chart-table {
+  width: 100%;
+  min-width: 290px;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 2px;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.chart-table caption {
+  padding: 0 2px 6px;
+  text-align: left;
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.chart-table th {
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.chart-table thead th {
+  padding-bottom: 2px;
+}
+
+.chart-table__corner,
+.chart-table tbody th {
+  width: 3.4em;
+  text-align: left;
+  padding-left: 2px;
+  white-space: nowrap;
+}
+
+.chart-table__corner {
+  font-size: 0.75em;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.chart-cell {
+  padding: 6px 0;
+  border-radius: 4px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--text);
+  background: var(--cell, transparent);
+}
+
+.chart-cell--hit       { --cell: color-mix(in srgb, var(--text-muted) 14%, var(--surface)); }
+.chart-cell--stand     { --cell: color-mix(in srgb, var(--stand) 60%, var(--surface)); }
+.chart-cell--double    { --cell: color-mix(in srgb, var(--double) 50%, var(--surface)); }
+.chart-cell--split     { --cell: color-mix(in srgb, var(--split) 55%, var(--surface)); }
+.chart-cell--surrender { --cell: color-mix(in srgb, var(--surrender) 45%, var(--surface)); }
+
+.chart-cell--split-das {
+  --cell: color-mix(in srgb, var(--split) 22%, var(--surface));
+  box-shadow: inset 0 0 0 1.5px var(--split);
+}
+
+.chart-cell--no-split {
+  color: var(--text-muted);
+  font-weight: 500;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.chart-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.chart-legend__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.chart-legend dt {
+  flex: none;
+  width: 2.8em;
+  padding: 3px 0;
+  text-align: center;
+}
+
+.chart-legend dd {
+  margin: 0;
+}
+
+.chart-note {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+/* ==========================================================================
    Small screens
    ========================================================================== */
 @media (max-width: 560px) {
@@ -583,6 +787,63 @@ kbd {
 
   .site-title {
     font-size: 1.1rem;
+  }
+
+  .site-brand {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  /* The chart takes over the whole screen on phones. */
+  .chart-dialog {
+    width: 100%;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .chart-dialog__panel {
+    height: 100%;
+    max-height: none;
+  }
+
+  .chart-dialog__header {
+    padding: calc(6px + env(safe-area-inset-top)) 6px 6px 16px;
+  }
+
+  .chart-dialog__body {
+    flex: 1;
+    padding: 12px 10px calc(16px + env(safe-area-inset-bottom));
+  }
+
+  .chart-table {
+    border-spacing: 1.5px;
+    font-size: 0.74rem;
+  }
+
+  .chart-table__corner,
+  .chart-table tbody th {
+    width: 2.9em;
+  }
+
+  .chart-cell {
+    padding: 5px 0;
+  }
+
+  .chart-dialog__body > * + * {
+    margin-top: 16px;
+  }
+
+  .chart-legend {
+    grid-template-columns: 1fr;
+    gap: 6px;
+    font-size: 0.8rem;
+  }
+
+  .chart-note {
+    font-size: 0.8rem;
   }
 
   .layout {

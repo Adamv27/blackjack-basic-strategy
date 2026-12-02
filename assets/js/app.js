@@ -92,6 +92,10 @@
     nextBtn: $('next-hand'),
     settingsForm: $('settings-form'),
     resetStats: $('reset-stats'),
+    openChart: $('open-chart'),
+    closeChart: $('close-chart'),
+    chartDialog: $('chart-dialog'),
+    chartBody: $('chart-body'),
     stats: {
       accuracy: $('stat-accuracy'),
       hands: $('stat-hands'),
@@ -467,11 +471,54 @@
   }
 
   // --------------------------------------------------------------------------
+  // Strategy chart modal
+  // --------------------------------------------------------------------------
+  function openChart() {
+    if (el.chartDialog.open) return;
+    // Rebuilt on every open so it reflects the current DAS / surrender settings.
+    el.chartBody.replaceChildren(
+      BJ.chart.build({
+        doubleAfterSplit: state.settings.doubleAfterSplit,
+        surrender: state.settings.surrender,
+      }),
+    );
+    el.chartBody.scrollTop = 0;
+    el.chartDialog.showModal();
+  }
+
+  function closeChart() {
+    el.chartDialog.close();
+  }
+
+  function initChart() {
+    el.openChart.addEventListener('click', openChart);
+    el.closeChart.addEventListener('click', closeChart);
+    // A click that lands on the dialog itself (not the panel) is on the backdrop.
+    el.chartDialog.addEventListener('click', (event) => {
+      if (event.target === el.chartDialog) closeChart();
+    });
+  }
+
+  // --------------------------------------------------------------------------
   // Events
   // --------------------------------------------------------------------------
   function onKeyDown(event) {
     if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+    if (el.chartDialog.open) {
+      // Escape is handled by the dialog itself; C toggles it closed.
+      if (event.key.toLowerCase() === 'c') {
+        event.preventDefault();
+        closeChart();
+      }
+      return;
+    }
     if (event.target.closest('select, input, textarea')) return;
+
+    if (event.key.toLowerCase() === 'c') {
+      event.preventDefault();
+      openChart();
+      return;
+    }
 
     if (event.key === 'Enter' || event.key === ' ') {
       // A focused button already activates on Enter/Space natively.
@@ -497,6 +544,7 @@
     el.settingsForm.addEventListener('change', onSettingsChange);
     el.resetStats.addEventListener('click', resetStats);
     document.addEventListener('keydown', onKeyDown);
+    initChart();
 
     syncSettingsForm();
     watchDockHeight();

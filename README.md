@@ -21,6 +21,7 @@ python -m http.server 8080
 | P     | Split      |
 | R     | Surrender  |
 | Enter | Next hand  |
+| C     | Strategy chart (Esc closes) |
 
 Hands are played out: after a Hit you get another card and decide again, so you practise multi-card
 soft and hard totals (double, split and surrender are only available on the first two cards). Every
@@ -31,7 +32,8 @@ The dealer's turn is then played out: the hole card flips over and the dealer dr
 already checked for blackjack, so you never face a dealer natural.
 
 Settings let you focus on hard totals, soft totals or pairs, and toggle double after split (DAS) and
-late surrender. Stats and settings are saved in the browser.
+late surrender. The **Chart** button (or C) opens the full strategy chart, drawn from the same data
+the trainer grades against. Stats and settings are saved in the browser.
 
 ## Structure
 
@@ -40,6 +42,7 @@ index.html              Markup only
 assets/css/styles.css   Styles (light and dark themes)
 assets/js/cards.js      Cards, dealing, hand totals
 assets/js/strategy.js   Basic strategy chart data and lookup
+assets/js/chart.js      Builds the reference chart modal from the strategy data
 assets/js/app.js        UI controller: rendering, input, grading, stats
 ```
 

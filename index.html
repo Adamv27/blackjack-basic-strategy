@@ -8,11 +8,15 @@
   <link rel="stylesheet" href="assets/css/styles.css">
   <script src="assets/js/cards.js" defer></script>
   <script src="assets/js/strategy.js" defer></script>
+  <script src="assets/js/chart.js" defer></script>
   <script src="assets/js/app.js" defer></script>
 </head>
 <body>
   <header class="site-header">
-    <h1 class="site-title">Basic Strategy Trainer</h1>
+    <div class="site-brand">
+      <h1 class="site-title">Basic Strategy Trainer</h1>
+      <button type="button" class="chart-btn" id="open-chart" aria-haspopup="dialog">Chart <kbd>C</kbd></button>
+    </div>
     <dl class="stats" aria-label="Your stats">
       <div class="stat"><dt>Accuracy</dt><dd id="stat-accuracy">—</dd></div>
       <div class="stat"><dt>Decisions</dt><dd id="stat-hands">0</dd></div>
@@ -82,6 +86,16 @@
       </form>
     </details>
   </main>
+
+  <dialog class="chart-dialog" id="chart-dialog" aria-labelledby="chart-title">
+    <div class="chart-dialog__panel">
+      <div class="chart-dialog__header">
+        <h2 class="chart-dialog__title" id="chart-title">Basic strategy chart</h2>
+        <button type="button" class="chart-dialog__close" id="close-chart" aria-label="Close chart">&times;</button>
+      </div>
+      <div class="chart-dialog__body" id="chart-body"></div>
+    </div>
+  </dialog>
 
   <footer class="site-footer">
     <p>Dealer hits soft 17 and checks for blackjack. Insurance or even money: never take it.</p>

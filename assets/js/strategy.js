@@ -180,6 +180,9 @@
     return `Hard ${total} ${vs}`;
   }
 
+  // Dealer upcard values in chart column order (11 = ace).
+  const UPCARDS = Object.freeze([2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+
   BJ.strategy = Object.freeze({
     ACTIONS,
     ACTION_LABELS,
@@ -187,5 +190,12 @@
     DEFAULT_RULES,
     getCorrectAction,
     describeSituation,
+    upcardName,
+    // Raw chart data, used to draw the reference chart.
+    UPCARDS,
+    HARD,
+    SOFT,
+    PAIRS,
+    SURRENDER,
   });
 })((window.BJ = window.BJ || {}));
