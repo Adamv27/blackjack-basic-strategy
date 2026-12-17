@@ -4,6 +4,10 @@
  *
  * Hand phases:
  *   dealing -> player (one or more graded decisions) -> dealer -> done
+ *
+ * Splitting turns one player hand into two. Split hands are played one at a
+ * time, left to right: each gets its second card when its turn starts, and
+ * every decision on it is graded like any other.
  */
 (function (BJ) {
   'use strict';
@@ -12,6 +16,9 @@
   const STORAGE_KEYS = Object.freeze({ stats: 'bst.stats', settings: 'bst.settings' });
   const LABEL = Strategy.ACTION_LABELS;
 
+  // Split up to three times (four hands). Aces split once and get one card each.
+  const MAX_HANDS = 4;
+
   // Animation timing (ms). Keep DEAL/FLIP in sync with --deal-ms / --flip-ms in styles.css.
   const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const TIMING = Object.freeze({
@@ -19,6 +26,7 @@
     DEAL_STAGGER: 140,
     FLIP: 500,
     DEALER_DRAW_GAP: 550,
+    NEXT_HAND_GAP: 350,
   });
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, REDUCED_MOTION ? 0 : ms));
 
@@ -58,10 +66,35 @@
     ...Strategy.DEFAULT_RULES,
   });
 
+  /**
+   * One player hand.
+   * @typedef {object} PlayerHand
+   * @property {Array} cards
+   * @property {boolean} fromSplit   Came from a split (no surrender; double only with DAS).
+   * @property {boolean} splitAces   Split aces: one card only, no further play.
+   * @property {boolean} doubled
+   * @property {boolean} surrendered
+   * @property {boolean} done        No more decisions on this hand.
+   * @property {{ text: string, result: string } | null} outcome
+   * @property {HTMLElement} node    Its .player-hand element.
+   */
+  const newHand = (cards, extra = {}) => ({
+    cards,
+    fromSplit: false,
+    splitAces: false,
+    doubled: false,
+    surrendered: false,
+    done: false,
+    outcome: null,
+    node: null,
+    ...extra,
+  });
+
   const state = {
-    handId: 0, // bumps on every deal so stale async dealer turns can bail out
+    handId: 0, // bumps on every deal so stale async turns can bail out
     phase: 'dealing',
-    player: [],
+    hands: [], // PlayerHand[]
+    active: 0, // index of the hand being played
     dealer: [], // [upcard, hole card, ...draws]
     dealerRevealed: false,
     outcome: { text: '', result: '' },
@@ -71,6 +104,19 @@
   };
 
   const dealerUp = () => state.dealer[0];
+  const activeHand = () => state.hands[state.active];
+  const isSplit = () => state.hands.length > 1;
+
+  /** What the current table rules let you do with a hand. */
+  function handOptions(hand) {
+    const opening = hand.cards.length === 2;
+    return {
+      opening,
+      canDouble: opening && (!hand.fromSplit || state.settings.doubleAfterSplit),
+      canSplit: opening && Cards.isPair(hand.cards) && !hand.splitAces && state.hands.length < MAX_HANDS,
+      canSurrender: opening && !hand.fromSplit && state.settings.surrender,
+    };
+  }
 
   // --------------------------------------------------------------------------
   // DOM references
@@ -80,7 +126,7 @@
     dock: $('dock'),
     dealerCards: $('dealer-cards'),
     dealerTotal: $('dealer-total'),
-    playerCards: $('player-cards'),
+    playerHands: $('player-hands'),
     playerTotal: $('player-total'),
     actionButtons: document.querySelectorAll('[data-action]'),
     feedback: $('feedback'),
@@ -112,13 +158,15 @@
   /**
    * Build a card element. Every card has both faces so it can be flipped.
    * @param {object} card
-   * @param {{ faceDown?: boolean, delay?: number }} [opts]
+   * @param {{ faceDown?: boolean, delay?: number, placed?: boolean }} [opts]
+   *   placed: already on the table, so skip the deal animation.
    */
-  function renderCard(card, { faceDown = false, delay = 0 } = {}) {
+  function renderCard(card, { faceDown = false, delay = 0, placed = false } = {}) {
     const node = document.createElement('div');
     node.className = 'card';
     if (card.suit.color === 'red') node.classList.add('card--red');
     if (faceDown) node.classList.add('is-facedown');
+    if (placed) node.classList.add('is-placed');
     node.style.setProperty('--delay', `${delay}ms`);
     node.setAttribute('role', 'img');
     node.setAttribute('aria-label', faceDown ? 'Face-down card' : cardLabel(card));
@@ -149,6 +197,37 @@
     await sleep(TIMING.DEAL);
   }
 
+  /** Build the element for one player hand (label row + card row). */
+  function createHandNode() {
+    const node = document.createElement('div');
+    node.className = 'player-hand';
+    node.innerHTML = `
+      <p class="player-hand__label">
+        <span class="player-hand__name"></span>
+        <span class="hand__total"></span>
+        <span class="player-hand__result"></span>
+      </p>
+      <div class="hand__cards"></div>`;
+    return node;
+  }
+
+  const cardsOf = (hand) => hand.node.querySelector('.hand__cards');
+
+  /**
+   * Rebuild every hand's element from state, with cards already in place
+   * (used after a split, when one hand becomes two).
+   */
+  function layoutHands() {
+    el.playerHands.replaceChildren(
+      ...state.hands.map((hand) => {
+        hand.node = createHandNode();
+        cardsOf(hand).append(...hand.cards.map((card) => renderCard(card, { placed: true })));
+        return hand.node;
+      }),
+    );
+    renderPlayerHands();
+  }
+
   // --------------------------------------------------------------------------
   // Other rendering
   // --------------------------------------------------------------------------
@@ -157,11 +236,49 @@
     return soft && total < 21 ? `${total - 10} / ${total}` : String(total);
   }
 
-  function renderPlayerTotal() {
-    el.playerTotal.hidden = !state.settings.showTotals || state.phase === 'dealing';
-    if (el.playerTotal.hidden) return;
-    el.playerTotal.textContent = formatTotal(state.player);
-    el.playerTotal.classList.toggle('is-bust', Cards.handTotal(state.player).total > 21);
+  const RESULT_LABEL = Object.freeze({ win: 'Win', lose: 'Lose', push: 'Push' });
+
+  /** Totals, the active-hand highlight and per-hand results. */
+  function renderPlayerHands() {
+    const split = isSplit();
+    const showTotals = state.settings.showTotals && state.phase !== 'dealing';
+    const playing = state.phase === 'player' || state.phase === 'busy';
+
+    // A single hand keeps its total next to "You", like the dealer's.
+    el.playerTotal.hidden = split || !showTotals;
+    if (!el.playerTotal.hidden) {
+      const cards = state.hands[0].cards;
+      el.playerTotal.textContent = formatTotal(cards);
+      el.playerTotal.classList.toggle('is-bust', Cards.handTotal(cards).total > 21);
+    }
+
+    el.playerHands.classList.toggle('is-split', split);
+    el.playerHands.classList.toggle('is-playing', playing);
+
+    state.hands.forEach((hand, i) => {
+      const node = hand.node;
+      const active = split && playing && i === state.active;
+      node.classList.toggle('is-active', active);
+      if (active) node.setAttribute('aria-current', 'true');
+      else node.removeAttribute('aria-current');
+
+      const label = node.querySelector('.player-hand__label');
+      label.hidden = !split;
+      if (!split) return;
+
+      node.querySelector('.player-hand__name').textContent = `Hand ${i + 1}${hand.doubled ? ' ×2' : ''}`;
+
+      const total = node.querySelector('.hand__total');
+      total.hidden = !showTotals;
+      total.textContent = formatTotal(hand.cards);
+      total.classList.toggle('is-bust', Cards.handTotal(hand.cards).total > 21);
+
+      const result = node.querySelector('.player-hand__result');
+      const settled = state.phase === 'done' && hand.outcome;
+      result.hidden = !settled;
+      result.textContent = settled ? RESULT_LABEL[hand.outcome.result] : '';
+      result.dataset.result = settled ? hand.outcome.result : '';
+    });
   }
 
   function renderDealerTotal() {
@@ -183,17 +300,16 @@
 
   function updateButtons() {
     const acting = state.phase === 'player';
-    const opening = state.player.length === 2;
-    const canSplit = opening && Cards.isPair(state.player);
+    const opts = acting ? handOptions(activeHand()) : {};
     const last = state.decisions[state.decisions.length - 1];
     const showMarks = state.phase === 'done' && last;
 
     el.actionButtons.forEach((btn) => {
       const action = btn.dataset.action;
       let enabled = acting;
-      if (action === 'double') enabled = enabled && opening;
-      if (action === 'split') enabled = enabled && canSplit;
-      if (action === 'surrender') enabled = enabled && opening && state.settings.surrender;
+      if (action === 'double') enabled = enabled && opts.canDouble;
+      if (action === 'split') enabled = enabled && opts.canSplit;
+      if (action === 'surrender') enabled = enabled && opts.canSurrender;
       btn.disabled = !enabled;
 
       // Mark right/wrong only once the hand is over, so mid-hand highlights
@@ -249,6 +365,7 @@
   function renderAll() {
     renderStats();
     renderFeedback();
+    renderPlayerHands();
     updateButtons();
     el.dock.classList.toggle('is-done', state.phase === 'done');
   }
@@ -275,25 +392,28 @@
   async function dealHand() {
     const id = ++state.handId;
     state.phase = 'dealing';
-    state.player = Cards.dealPlayerHand(state.settings.focus);
+    state.hands = [newHand(Cards.dealPlayerHand(state.settings.focus))];
+    state.active = 0;
     state.dealer = Cards.dealDealerHand();
     state.dealerRevealed = false;
     state.outcome = { text: '', result: '' };
     state.decisions = [];
 
+    const hand = state.hands[0];
+    hand.node = createHandNode();
+    el.playerHands.replaceChildren(hand.node);
+    el.dealerCards.replaceChildren();
+
     const order = [
-      [el.playerCards, state.player[0], false],
+      [cardsOf(hand), hand.cards[0], false],
       [el.dealerCards, state.dealer[0], false],
-      [el.playerCards, state.player[1], false],
+      [cardsOf(hand), hand.cards[1], false],
       [el.dealerCards, state.dealer[1], true],
     ];
-    el.playerCards.replaceChildren();
-    el.dealerCards.replaceChildren();
     order.forEach(([container, card, faceDown], i) => {
       container.append(renderCard(card, { faceDown, delay: i * TIMING.DEAL_STAGGER }));
     });
 
-    renderPlayerTotal();
     renderDealerTotal();
     renderAll();
 
@@ -301,19 +421,24 @@
     if (!isCurrent(id)) return;
 
     state.phase = 'player';
-    renderPlayerTotal();
+    renderPlayerHands();
     updateButtons();
   }
 
   function recordDecision(chosen) {
-    const result = Strategy.getCorrectAction(state.player, dealerUp().value, {
-      doubleAfterSplit: state.settings.doubleAfterSplit,
-      surrender: state.settings.surrender,
-    });
+    const hand = activeHand();
+    const opts = handOptions(hand);
+    const result = Strategy.getCorrectAction(
+      hand.cards,
+      dealerUp().value,
+      { doubleAfterSplit: state.settings.doubleAfterSplit, surrender: state.settings.surrender },
+      { fromSplit: hand.fromSplit, canSplit: opts.canSplit },
+    );
     const correct = chosen === result.action;
+    const prefix = isSplit() ? `Hand ${state.active + 1}: ` : '';
 
     state.decisions.push({
-      situation: Strategy.describeSituation(state.player, dealerUp().value),
+      situation: prefix + Strategy.describeSituation(hand.cards, dealerUp().value),
       chosen,
       result,
       correct,
@@ -337,35 +462,97 @@
     if (!btn || btn.disabled) return;
 
     const id = state.handId;
+    const hand = activeHand();
     recordDecision(action);
 
     // Lock input while any card is in flight.
     state.phase = 'busy';
     renderAll();
 
-    if (action === 'hit' || action === 'double') {
-      const card = Cards.randomCard();
-      state.player.push(card);
-      await dealCardTo(el.playerCards, card);
+    switch (action) {
+      case 'hit':
+      case 'double': {
+        const card = Cards.randomCard();
+        hand.cards.push(card);
+        if (action === 'double') {
+          hand.doubled = true;
+          hand.done = true;
+        }
+        await dealCardTo(cardsOf(hand), card);
+        if (!isCurrent(id)) return;
+        break;
+      }
+      case 'stand':
+        hand.done = true;
+        break;
+      case 'surrender':
+        hand.surrendered = true;
+        hand.done = true;
+        break;
+      case 'split':
+        splitActiveHand();
+        break;
+      default:
+        break;
+    }
+
+    await continuePlay(id);
+  }
+
+  /** Turn the active pair into two one-card hands; the left one is played first. */
+  function splitActiveHand() {
+    const hand = activeHand();
+    const aces = hand.cards[0].value === 11;
+    const [first, second] = hand.cards;
+    const extra = { fromSplit: true, splitAces: aces };
+    state.hands.splice(state.active, 1, newHand([first], extra), newHand([second], extra));
+    layoutHands();
+  }
+
+  /**
+   * Keep the hand moving: give a split hand its second card, finish hands that
+   * have nothing left to decide, move on to the next hand, and hand over to the
+   * dealer once every hand is done.
+   */
+  async function continuePlay(id) {
+    for (;;) {
+      const hand = activeHand();
+
+      if (hand.cards.length === 1) {
+        // A split hand gets its second card when its turn comes round.
+        state.phase = 'busy';
+        renderPlayerHands();
+        const card = Cards.randomCard();
+        hand.cards.push(card);
+        await dealCardTo(cardsOf(hand), card);
+        if (!isCurrent(id)) return;
+        if (hand.splitAces) hand.done = true; // split aces take one card only
+      }
+
+      if (Cards.handTotal(hand.cards).total >= 21) hand.done = true;
+
+      if (!hand.done) {
+        state.phase = 'player';
+        renderAll();
+        return;
+      }
+
+      if (state.active === state.hands.length - 1) break;
+
+      state.active += 1;
+      renderPlayerHands();
+      await sleep(TIMING.NEXT_HAND_GAP);
       if (!isCurrent(id)) return;
-      renderPlayerTotal();
     }
 
-    const { total } = Cards.handTotal(state.player);
-    if (action === 'hit' && total < 21) {
-      state.phase = 'player';
-      renderAll();
-      return;
-    }
-
-    await playDealer(id, action, total);
+    await playDealer(id);
   }
 
   /** Reveal the hole card, let the dealer draw if needed, then settle the hand. */
-  async function playDealer(id, lastAction, playerTotal) {
+  async function playDealer(id) {
     state.phase = 'dealer';
-    const playerBust = playerTotal > 21;
-    const dealerMustPlay = !playerBust && (lastAction === 'hit' || lastAction === 'stand' || lastAction === 'double');
+    const live = (hand) => !hand.surrendered && Cards.handTotal(hand.cards).total <= 21;
+    const dealerMustPlay = state.hands.some(live);
     state.outcome = { text: dealerMustPlay ? 'Dealer’s turn…' : '', result: 'pending' };
     renderAll();
 
@@ -390,46 +577,62 @@
     }
 
     state.phase = 'done';
-    state.outcome = settle(lastAction, playerTotal);
+    state.outcome = settle();
     renderDealerTotal();
     renderAll();
     el.nextBtn.focus({ preventScroll: true });
   }
 
-  /** Work out the result of the hand for display. */
-  function settle(lastAction, playerTotal) {
+  /** Result of one hand against the dealer, plus its win/loss in bets. */
+  function settleHand(hand, dealerTotal) {
+    const playerTotal = Cards.handTotal(hand.cards).total;
+    const stake = hand.doubled ? 2 : 1;
+    const doubled = hand.doubled ? ' (doubled)' : '';
+
+    if (hand.surrendered) {
+      return { text: 'Surrendered — you get half your bet back.', result: 'lose', net: -0.5 };
+    }
+    if (playerTotal > 21) {
+      return { text: `Bust with ${playerTotal} — dealer wins${doubled}.`, result: 'lose', net: -stake };
+    }
+    if (dealerTotal > 21) {
+      return { text: `Dealer busts with ${dealerTotal} — you win${doubled}!`, result: 'win', net: stake };
+    }
+    if (playerTotal > dealerTotal) {
+      return { text: `${playerTotal} beats ${dealerTotal} — you win${doubled}!`, result: 'win', net: stake };
+    }
+    if (playerTotal < dealerTotal) {
+      return { text: `Dealer’s ${dealerTotal} beats your ${playerTotal}${doubled}.`, result: 'lose', net: -stake };
+    }
+    return { text: `Push — both have ${playerTotal}.`, result: 'push', net: 0 };
+  }
+
+  const formatBets = (n) => {
+    const abs = Math.abs(n);
+    const sign = n > 0 ? '+' : n < 0 ? '−' : '';
+    return `${sign}${abs} ${abs === 1 ? 'bet' : 'bets'}`;
+  };
+
+  /** Work out the result of the whole round for display. */
+  function settle() {
     const dealerTotal = Cards.handTotal(state.dealer).total;
-    const doubled = lastAction === 'double';
-    const stake = doubled ? ' (doubled)' : '';
     const right = state.decisions.filter((d) => d.correct).length;
     const summary =
-      state.decisions.length > 1 ? ` ${right} of ${state.decisions.length} decisions correct.` : '';
+      state.decisions.length > 1 ? `${right} of ${state.decisions.length} decisions correct.` : '';
 
-    let text;
-    let result;
-    if (lastAction === 'split') {
-      text = 'Split — split hands aren’t played out in this trainer.';
-      result = 'push';
-    } else if (lastAction === 'surrender') {
-      text = 'Surrendered — you get half your bet back.';
-      result = 'lose';
-    } else if (playerTotal > 21) {
-      text = `Bust with ${playerTotal} — dealer wins${stake}.`;
-      result = 'lose';
-    } else if (dealerTotal > 21) {
-      text = `Dealer busts with ${dealerTotal} — you win${stake}!`;
-      result = 'win';
-    } else if (playerTotal > dealerTotal) {
-      text = `${playerTotal} beats ${dealerTotal} — you win${stake}!`;
-      result = 'win';
-    } else if (playerTotal < dealerTotal) {
-      text = `Dealer’s ${dealerTotal} beats your ${playerTotal}${stake}.`;
-      result = 'lose';
-    } else {
-      text = `Push — both have ${playerTotal}.`;
-      result = 'push';
+    state.hands.forEach((hand) => {
+      hand.outcome = settleHand(hand, dealerTotal);
+    });
+
+    if (!isSplit()) {
+      const { text, result } = state.hands[0].outcome;
+      return { text: summary ? `${text} ${summary}` : text, result };
     }
-    return { text: text + summary, result };
+
+    const net = state.hands.reduce((sum, hand) => sum + hand.outcome.net, 0);
+    const lines = state.hands.map((hand, i) => `Hand ${i + 1}: ${hand.outcome.text}`);
+    lines.push(`Net: ${formatBets(net)}. ${summary}`.trim());
+    return { text: lines.join('\n'), result: net > 0 ? 'win' : net < 0 ? 'lose' : 'push' };
   }
 
   // --------------------------------------------------------------------------
@@ -459,7 +662,7 @@
       dealHand();
       return;
     }
-    renderPlayerTotal();
+    renderPlayerHands();
     renderDealerTotal();
     updateButtons();
   }

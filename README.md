@@ -25,7 +25,12 @@ python -m http.server 8080
 
 Hands are played out: after a Hit you get another card and decide again, so you practise multi-card
 soft and hard totals (double, split and surrender are only available on the first two cards). Every
-decision is graded, and the hand ends on Stand, Double, Split, Surrender, a bust or 21.
+decision is graded, and the hand ends on Stand, Double, Surrender, a bust or 21.
+
+Splitting plays out both hands one at a time, left to right. Each split hand gets its second card when
+its turn starts, and every decision on it is graded too. You can re-split up to four hands; split aces
+get one card each and no further play. Doubling after a split follows the DAS setting, and you can't
+surrender a split hand. At the end each hand is settled on its own, with a net result in bets.
 
 The dealer's turn is then played out: the hole card flips over and the dealer draws, hitting soft 17
 (the rule this chart is built for), and the hand is settled as a win, loss or push. The dealer has

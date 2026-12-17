@@ -220,6 +220,63 @@ kbd {
   min-height: 126px;
 }
 
+/* Split hands sit side by side; the one being played is highlighted. */
+.player-hands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 28px;
+}
+
+.player-hands.is-split .player-hand {
+  padding: 8px 10px 10px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  transition: opacity 0.2s ease, border-color 0.2s ease;
+}
+
+.player-hands.is-split.is-playing .player-hand:not(.is-active) {
+  opacity: 0.5;
+}
+
+.player-hand.is-active {
+  border-color: rgb(255 255 255 / 0.55);
+  background: rgb(255 255 255 / 0.06);
+}
+
+.player-hand__label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.player-hand__label[hidden],
+.player-hand__label [hidden] {
+  display: none;
+}
+
+.player-hand__label .hand__total {
+  margin-left: 0;
+}
+
+.player-hand__result {
+  padding: 1px 8px;
+  border-radius: 999px;
+  letter-spacing: 0.04em;
+  background: rgb(0 0 0 / 0.25);
+}
+
+.player-hand__result[data-result="win"]  { background: var(--good); color: #fff; }
+.player-hand__result[data-result="lose"] { background: var(--bad);  color: #fff; }
+
+.card.is-placed {
+  animation: none;
+}
+
 /*
  * Card = outer box (slides in when dealt) > inner (rotates to flip)
  *        > front and back faces (each hides its reverse side).
@@ -442,6 +499,7 @@ kbd {
 .feedback .feedback__outcome {
   margin-top: 8px;
   font-weight: 600;
+  white-space: pre-line; /* one line per split hand */
 }
 
 .feedback__outcome[data-result="pending"] { color: var(--text-muted); }
@@ -896,6 +954,19 @@ html:has(.chart-dialog[open]) {
 
   .hand__label {
     margin-bottom: 6px;
+  }
+
+  .player-hands {
+    gap: 10px 12px;
+  }
+
+  .player-hands.is-split .player-hand {
+    padding: 6px;
+  }
+
+  /* Overlap split hands more so two fit side by side. */
+  .player-hands.is-split .card + .card {
+    margin-left: -42px;
   }
 }
 

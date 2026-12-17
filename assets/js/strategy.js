@@ -116,22 +116,30 @@
   }
 
   /**
-   * Work out the basic-strategy play for an opening two-card hand.
+   * Work out the basic-strategy play for a hand.
    *
    * @param {Array} cards  Player cards ({ rank, value }).
    * @param {number} upValue  Dealer upcard value, 2-11 (11 = ace).
    * @param {object} [rules]  { doubleAfterSplit, surrender }
+   * @param {object} [hand]  { fromSplit: hand came from a split, canSplit: a pair may be (re)split }
    * @returns {{ action: string, table: string, code: string, notes: string[] }}
    */
-  function getCorrectAction(cards, upValue, rules = DEFAULT_RULES) {
+  function getCorrectAction(cards, upValue, rules = DEFAULT_RULES, hand = {}) {
+    const { fromSplit = false, canSplit = true } = hand;
     const { total, soft } = BJ.cards.handTotal(cards);
     const col = columnFor(upValue);
     const isOpening = cards.length === 2;
+    const canDouble = isOpening && (!fromSplit || rules.doubleAfterSplit);
+    const canSurrender = isOpening && !fromSplit;
     const isPair = isOpening && BJ.cards.isPair(cards);
     const notes = [];
 
+    if (isPair && !canSplit) {
+      notes.push(`You can't split again, so play it as ${soft ? 'soft' : 'hard'} ${total}.`);
+    }
+
     // 1. Pair splitting takes precedence (e.g. 8,8 vs 10 splits rather than surrenders).
-    if (isPair) {
+    if (isPair && canSplit) {
       const pairCode = PAIRS[cards[0].value][col];
       if (pairCode === 'Y') {
         return { action: ACTIONS.SPLIT, table: 'pair', code: pairCode, notes };
@@ -148,22 +156,25 @@
     }
 
     // 2. Late surrender (hard totals only).
-    if (rules.surrender && isOpening && !soft) {
-      const surrenderUps = SURRENDER[total];
-      if (surrenderUps && surrenderUps.includes(upValue)) {
-        return { action: ACTIONS.SURRENDER, table: 'surrender', code: 'SUR', notes };
-      }
+    const chartSurrenders = !soft && SURRENDER[total] && SURRENDER[total].includes(upValue);
+    if (rules.surrender && canSurrender && chartSurrenders) {
+      return { action: ACTIONS.SURRENDER, table: 'surrender', code: 'SUR', notes };
     }
-    if (!rules.surrender && !soft && SURRENDER[total] && SURRENDER[total].includes(upValue)) {
+    if (!rules.surrender && canSurrender && chartSurrenders) {
       notes.push('The chart says surrender here, but surrender is turned off.');
     }
 
     // 3. Hard / soft totals.
     const { table, code } = lookupTotals(total, soft, col);
-    if (!isOpening && (code === 'D' || code === 'Ds')) {
-      notes.push(`You can only double on your first two cards, so ${code === 'D' ? 'hit' : 'stand'}.`);
+    if (!canDouble && (code === 'D' || code === 'Ds')) {
+      const fallback = code === 'D' ? 'hit' : 'stand';
+      notes.push(
+        isOpening
+          ? `Doubling after a split isn't allowed, so ${fallback}.`
+          : `You can only double on your first two cards, so ${fallback}.`,
+      );
     }
-    return { action: resolvePlayCode(code, isOpening), table, code, notes };
+    return { action: resolvePlayCode(code, canDouble), table, code, notes };
   }
 
   /** Human-readable description of a hand, e.g. "Soft 18 (A,7) vs 6". */
